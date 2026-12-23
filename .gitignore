@@ -1,0 +1,17 @@
+node_modules
+dist
+dist-ssr
+*.local
+.env
+.env.*
+!.env.example
+.DS_Store
+*.log
+.vscode/*
+!.vscode/extensions.json
+.idea
+coverage
+.turbo
+# Clones locais de referência (grandes; ver docs/references/)
+docs/references/_repos/
+supabase/.temp/

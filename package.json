@@ -1,0 +1,22 @@
+{
+  "name": "agencyos",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w web",
+    "build": "npm run build -w web",
+    "lint": "npm run lint -w web",
+    "db:ping": "node scripts/db-ping.mjs",
+    "db:migrate": "node scripts/db-migrate.mjs",
+    "db:audit": "node scripts/db-audit.mjs",
+    "db:demo-user": "node scripts/create-demo-user.mjs",
+    "db:seed-leads": "node scripts/seed-demo-leads.mjs"
+  },
+  "devDependencies": {
+    "pg": "^8.23.1"
+  }
+}
