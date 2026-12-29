@@ -55,7 +55,7 @@ export function ProspectionPage() {
               <span className="text-accent"> precisa de site</span>
             </h2>
             <p className="mt-3 max-w-xl text-sm text-muted">
-              Busca por ramo e país com score automático — sem site e com contato sobem na fila.
+              Busca gratuita por ramo e cidade com score automático — sem site e com contato sobem na fila.
             </p>
           </div>
           <Link to="/prospeccao/nova" className="btn btn-primary">

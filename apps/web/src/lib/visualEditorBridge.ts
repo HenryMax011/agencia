@@ -164,9 +164,36 @@ const EDITOR_JS = `
 })();
 `
 
+const DISABLED_SCRIPT_TYPE = 'text/aos-disabled'
+
+/**
+ * Desliga os scripts do site durante a edição visual: o HTML salvo é serializado do DOM,
+ * e animações (GSAP, Three.js) gravariam estados intermediários no código.
+ */
+function disableSiteScripts(html: string) {
+  return html.replace(/<script\b([^>]*)>/gi, (full, attrs: string) => {
+    if (/\bdata-aos-type=/i.test(attrs)) return full
+    const type = attrs.match(/\stype\s*=\s*["']([^"']*)["']/i)?.[1] ?? ''
+    const rest = attrs.replace(/\stype\s*=\s*["'][^"']*["']/i, '')
+    return `<script type="${DISABLED_SCRIPT_TYPE}" data-aos-type="${type}"${rest}>`
+  })
+}
+
+/** Reverte `disableSiteScripts` no HTML devolvido pelo editor visual. */
+export function restoreSiteScripts(html: string) {
+  return html.replace(/<script\b([^>]*)>/gi, (full, attrs: string) => {
+    const type = attrs.match(/\sdata-aos-type="([^"]*)"/i)
+    if (!type) return full
+    const rest = attrs
+      .replace(new RegExp(`\\stype="${DISABLED_SCRIPT_TYPE.replace('/', '\\/')}"`, 'i'), '')
+      .replace(/\sdata-aos-type="[^"]*"/i, '')
+    return type[1] ? `<script type="${type[1]}"${rest}>` : `<script${rest}>`
+  })
+}
+
 /** Injeta bridge de edição visual no HTML do site (runtime isolado). */
 export function withVisualEditorBridge(html: string) {
-  const stripped = stripVisualEditorBridge(html)
+  const stripped = disableSiteScripts(stripVisualEditorBridge(html))
   const styleTag = `<style id="${EDITOR_STYLE_ID}">${EDITOR_CSS}</style>`
   const scriptTag = `<script id="${EDITOR_SCRIPT_ID}">${EDITOR_JS}</script>`
 

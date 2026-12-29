@@ -1,7 +1,7 @@
 import { Link2, MousePointer2, Type } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui'
-import { withVisualEditorBridge } from '@/lib/visualEditorBridge'
+import { restoreSiteScripts, withVisualEditorBridge } from '@/lib/visualEditorBridge'
 
 type SelectionPayload = {
   tag: string
@@ -53,8 +53,9 @@ export function VisualSiteEditor({ html, onChange, title = 'Editor visual' }: Pr
       if (!data || typeof data !== 'object') return
 
       if (data.type === 'agencyos-visual-html' && typeof data.html === 'string') {
-        lastFromVisual.current = data.html
-        onChange(data.html)
+        const restored = restoreSiteScripts(data.html)
+        lastFromVisual.current = restored
+        onChange(restored)
       }
 
       if (data.type === 'agencyos-visual-select') {

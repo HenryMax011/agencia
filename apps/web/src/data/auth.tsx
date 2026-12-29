@@ -31,6 +31,13 @@ type AuthState = {
 
 const AuthContext = createContext<AuthState | null>(null)
 
+function authMessage(message: string) {
+  if (/failed to fetch|networkerror|load failed/i.test(message)) {
+    return 'Não foi possível conectar ao Supabase. Verifique se o projeto não está pausado no painel do Supabase.'
+  }
+  return message
+}
+
 async function loadProfile(userId: string): Promise<Profile | null> {
   if (!supabase) return null
   const { data, error } = await supabase
@@ -114,8 +121,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       password,
     })
     if (authError) {
-      setError(authError.message)
-      return { error: authError.message }
+      const message = authMessage(authError.message)
+      setError(message)
+      return { error: message }
     }
     return {}
   }, [])
@@ -139,8 +147,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         },
       })
       if (authError) {
-        setError(authError.message)
-        return { error: authError.message }
+        const message = authMessage(authError.message)
+        setError(message)
+        return { error: message }
       }
       if (data.session) {
         try {

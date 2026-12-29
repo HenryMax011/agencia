@@ -5,20 +5,23 @@ import {
   Copy,
   ExternalLink,
   Github,
+  Loader2,
   MessageSquare,
   MonitorPlay,
   RefreshCw,
   Sparkles,
   Wand2,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Navigate, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
 import { LeadFlowPageChrome } from '@/components/LeadFlowPageChrome'
+import { SiteGenerator } from '@/components/SiteGenerator'
 import { Badge, Button, Panel } from '@/components/ui'
 import { SiteCodeEditor } from '@/components/SiteCodeEditor'
 import { VisualSiteEditor } from '@/components/VisualSiteEditor'
 import { useAgency } from '@/data/store'
 import { defaultSiteHtml, leadFlowPath, unlockThrough } from '@/lib/leadFlow'
+import { requestEdit } from '@/lib/siteGenerator'
 import {
   fillTemplateForLang,
   getMessageBody,
@@ -252,15 +255,34 @@ export function LeadFlowPreviewStep() {
     createClientFromLead,
   } = useAgency()
   const project = projects.find((item) => item.lead_id === leadId) ?? null
+  // Fixo entre renders: o gerador chama os callbacks várias vezes de dentro de um loop assíncrono.
+  const projectIdRef = useRef<string | null>(null)
+
+  const resolveProjectId = () => {
+    projectIdRef.current ??= (project ?? ensureProjectForLead(lead.id)).id
+    return projectIdRef.current
+  }
+
+  const previewUrl = () => `https://preview.agencyos.local/${slugify(lead.company_name) || 'preview'}`
 
   const generatePreview = () => {
-    const proj = project ?? ensureProjectForLead(lead.id)
-    const slug = slugify(lead.company_name) || 'preview'
-    const url = `https://preview.agencyos.local/${slug}`
-    updateProject(proj.id, {
-      preview_url: url,
+    updateProject(resolveProjectId(), {
+      preview_url: previewUrl(),
       status: 'preview',
-      site_html: proj.site_html || defaultSiteHtml(lead.company_name),
+      site_html: project?.site_html || defaultSiteHtml(lead.company_name),
+    })
+    setLeadStatus(lead.id, 'preview_shown')
+  }
+
+  const applyGeneratedHtml = (html: string, mode: 'professional' | 'cinematic') => {
+    updateProject(resolveProjectId(), { site_html: html, mode })
+  }
+
+  const completeGeneration = (html: string) => {
+    updateProject(resolveProjectId(), {
+      site_html: html,
+      preview_url: previewUrl(),
+      status: 'preview',
     })
     setLeadStatus(lead.id, 'preview_shown')
   }
@@ -281,14 +303,21 @@ export function LeadFlowPreviewStep() {
 
   const previewHtml = project?.site_html || defaultSiteHtml(lead.company_name)
   const hasPreview = Boolean(project?.preview_url)
+  const showFrame = hasPreview || Boolean(project?.site_html)
 
   return (
     <LeadFlowPageChrome
       step="previa"
       lead={lead}
-      subtitle="Gere o link e confira a visualização antes de enviar ao cliente"
+      subtitle="Gere o site com IA, confira a visualização e envie o link ao cliente"
     >
       <div className="preview-stage">
+        <SiteGenerator
+          lead={lead}
+          html={project?.site_html ?? null}
+          onHtml={applyGeneratedHtml}
+          onComplete={completeGeneration}
+        />
         <Panel className="p-5">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
             <div className="min-w-0 max-w-xl">
@@ -335,12 +364,12 @@ export function LeadFlowPreviewStep() {
               {hasPreview ? project!.preview_url : 'preview.agencyos.local/…'}
             </span>
           </div>
-          {hasPreview ? (
+          {showFrame ? (
             <iframe
               title={`Prévia · ${lead.company_name}`}
               className="preview-viewport-frame"
               srcDoc={previewHtml}
-              sandbox="allow-same-origin"
+              sandbox="allow-scripts"
             />
           ) : (
             <div className="preview-viewport-empty">
@@ -373,6 +402,9 @@ export function LeadFlowSiteStep() {
   const project = projects.find((item) => item.lead_id === leadId) ?? null
   const [editorTab, setEditorTab] = useState<'visual' | 'ai' | 'code'>('visual')
   const [aiPrompt, setAiPrompt] = useState('')
+  const [aiBusy, setAiBusy] = useState(false)
+  const [aiError, setAiError] = useState<string | null>(null)
+  const [aiUndo, setAiUndo] = useState<string | null>(null)
 
   const siteHtml = project?.site_html || defaultSiteHtml(lead.company_name)
 
@@ -381,16 +413,22 @@ export function LeadFlowSiteStep() {
     updateProject(proj.id, { site_html: nextHtml, status: 'review' })
   }
 
-  const applyAiSuggestion = () => {
-    if (!aiPrompt.trim()) return
-    const proj = project ?? ensureProjectForLead(lead.id)
-    const html = proj.site_html || defaultSiteHtml(lead.company_name)
-    updateProject(proj.id, {
-      site_html: `<!-- IA: ${aiPrompt.trim()} -->\n${html}`,
-      status: 'review',
-    })
-    setAiPrompt('')
-    setEditorTab('code')
+  const applyAiSuggestion = async () => {
+    const instruction = aiPrompt.trim()
+    if (!instruction || aiBusy) return
+    const before = siteHtml
+    setAiBusy(true)
+    setAiError(null)
+    try {
+      const html = await requestEdit({ html: before, instruction })
+      persistHtml(html)
+      setAiUndo(before)
+      setAiPrompt('')
+    } catch (err) {
+      setAiError((err as Error).message)
+    } finally {
+      setAiBusy(false)
+    }
   }
 
   return (
@@ -429,23 +467,49 @@ export function LeadFlowSiteStep() {
         ) : null}
 
         {editorTab === 'ai' ? (
-          <Panel className="p-4">
-            <p className="mb-3 text-sm text-muted">
-              Descreva o ajuste. A IA (MVP) anota a instrução no código e você revisa na aba Código.
-            </p>
-            <textarea
-              className="field min-h-[120px]"
-              value={aiPrompt}
-              onChange={(e) => setAiPrompt(e.target.value)}
-              placeholder="Ex.: Deixar o hero mais escuro e reforçar o CTA de WhatsApp"
+          <div className="space-y-4">
+            <Panel className="p-4">
+              <p className="mb-3 text-sm text-muted">
+                Descreva o ajuste. O Gemini reescreve o site mantendo o resto igual; a prévia abaixo
+                mostra o resultado.
+              </p>
+              <textarea
+                className="field min-h-[120px]"
+                value={aiPrompt}
+                onChange={(e) => setAiPrompt(e.target.value)}
+                placeholder="Ex.: Deixar o hero mais escuro e reforçar o CTA de WhatsApp"
+                disabled={aiBusy}
+              />
+              {aiError ? <p className="mt-2 text-sm text-danger">{aiError}</p> : null}
+              <div className="mt-3 flex flex-wrap justify-end gap-2">
+                {aiUndo && !aiBusy ? (
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      persistHtml(aiUndo)
+                      setAiUndo(null)
+                    }}
+                  >
+                    Desfazer última edição
+                  </Button>
+                ) : null}
+                <Button
+                  variant="primary"
+                  onClick={applyAiSuggestion}
+                  disabled={!aiPrompt.trim() || aiBusy}
+                >
+                  {aiBusy ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+                  {aiBusy ? 'Aplicando…' : 'Aplicar com IA'}
+                </Button>
+              </div>
+            </Panel>
+            <iframe
+              title={`Site · ${lead.company_name}`}
+              className="preview-viewport-frame rounded-2xl border border-line"
+              srcDoc={siteHtml}
+              sandbox="allow-scripts"
             />
-            <div className="mt-3 flex justify-end">
-              <Button variant="primary" onClick={applyAiSuggestion} disabled={!aiPrompt.trim()}>
-                <Sparkles size={14} />
-                Aplicar com IA
-              </Button>
-            </div>
-          </Panel>
+          </div>
         ) : null}
 
         {editorTab === 'code' ? (
